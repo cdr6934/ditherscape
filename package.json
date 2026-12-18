@@ -1,0 +1,16 @@
+{
+  "name": "ditherscape",
+  "private": true,
+  "version": "0.1.0",
+  "scripts": {
+    "tauri": "tauri",
+    "dev": "tauri dev",
+    "build": "tauri build",
+    "test": "node --test tests/",
+    "test:app": "scripts/test-app.sh",
+    "version:bump": "scripts/bump-version.sh"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2"
+  }
+}

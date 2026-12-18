@@ -1,0 +1,187 @@
+(function (root, factory) {
+  const api = factory();
+  if (typeof module !== 'undefined' && module.exports) {
+    module.exports = api;
+  }
+  root.DitherScape = root.DitherScape || {};
+  root.DitherScape.svg = api;
+})(typeof globalThis !== 'undefined' ? globalThis : this, function () {
+  'use strict';
+
+  function rgbToHex(r, g, b) {
+    return (
+      '#' +
+      ((1 << 24) | (r << 16) | (g << 8) | b).toString(16).slice(1)
+    );
+  }
+
+  function lum(r, g, b) {
+    return 0.299 * r + 0.587 * g + 0.114 * b;
+  }
+
+  function fmt(n) {
+    return Number(n.toFixed(3));
+  }
+
+  /**
+   * Build a pen-plotter-optimized, Inkscape/AxiDraw multi-layer SVG from an RGBA pixel buffer.
+   *
+   * - Each unique color becomes its own numbered Inkscape layer ("1 - #262c35", "2 - #62593c", ...)
+   *   so AxiDraw Control's "Layers" tab can plot one pen color at a time with exact registration.
+   * - Adjacent pixels of the same color along a row are run-length merged into single continuous
+   *   vector strokes, scanned in serpentine order (left->right, right->left) to minimize pen lifts
+   *   and travel distance.
+   * - Single isolated pixels become crisp micro-dashes so the pen taps down cleanly.
+   * - Real-world millimeter dimensions sized cleanly for AxiDraw A4 / US Letter paper.
+   */
+  function encodeAxiDrawSVG(rgba, width, height, options = {}) {
+    // Fit cleanly inside a 180mm x 225mm plotting area (US Letter / A4 with generous margins)
+    const maxW = options.maxWidthMm || 160;
+    const maxH = options.maxHeightMm || 205;
+    const cellMm = Math.min(maxW / width, maxH / height, 1.25);
+    const marginMm = options.marginMm != null ? options.marginMm : 6;
+    const artW = width * cellMm;
+    const artH = height * cellMm;
+    const docW = artW + marginMm * 2;
+    const docH = artH + marginMm * 2;
+    const strokeW = Math.max(0.25, Math.min(cellMm * 0.92, 1.0));
+    const dotHalf = Math.max(0.08, cellMm * 0.18);
+
+    // 1. Collect unique colors & map every pixel to a color index (sorted dark -> light)
+    const colorMap = new Map();
+    const colorList = [];
+    const n = width * height;
+    const rawIdx = new Int16Array(n);
+
+    for (let i = 0; i < n; i++) {
+      const o = i * 4;
+      const r = rgba[o];
+      const g = rgba[o + 1];
+      const b = rgba[o + 2];
+      const key = (r << 16) | (g << 8) | b;
+      let cid = colorMap.get(key);
+      if (cid === undefined) {
+        cid = colorList.length;
+        colorMap.set(key, cid);
+        colorList.push({ r, g, b, hex: rgbToHex(r, g, b), lum: lum(r, g, b), count: 0 });
+      }
+      colorList[cid].count++;
+      rawIdx[i] = cid;
+    }
+
+    // Sort layers darkest -> lightest (natural pen order: dark ink first, or skip darkest on black paper)
+    const sortedOrder = colorList
+      .map((c, oldIdx) => ({ ...c, oldIdx }))
+      .sort((a, b) => a.lum - b.lum);
+
+    const remap = new Int16Array(colorList.length);
+    sortedOrder.forEach((c, newIdx) => {
+      remap[c.oldIdx] = newIdx;
+    });
+
+    const numLayers = sortedOrder.length;
+    const layerCmds = Array.from({ length: numLayers }, () => []);
+    const layerSegCounts = new Uint32Array(numLayers);
+
+    // 2. Run-length merge horizontal strokes in serpentine row order per color layer
+    for (let y = 0; y < height; y++) {
+      const py = fmt(marginMm + (y + 0.5) * cellMm);
+      const rowOff = y * width;
+      const reverse = (y & 1) === 1;
+
+      // Collect runs along this scanline
+      const runs = [];
+      let x = 0;
+      while (x < width) {
+        const c = remap[rawIdx[rowOff + x]];
+        let xEnd = x;
+        while (xEnd + 1 < width && remap[rawIdx[rowOff + xEnd + 1]] === c) {
+          xEnd++;
+        }
+        runs.push({ c, x0: x, x1: xEnd });
+        x = xEnd + 1;
+      }
+
+      if (reverse) runs.reverse();
+
+      for (let ri = 0; ri < runs.length; ri++) {
+        const run = runs[ri];
+        let xStart;
+        let xStop;
+        if (run.x0 === run.x1) {
+          // Crisp single-pixel dot stroke
+          const cx = marginMm + (run.x0 + 0.5) * cellMm;
+          xStart = cx - dotHalf;
+          xStop = cx + dotHalf;
+        } else {
+          // Merged continuous horizontal run
+          xStart = marginMm + (run.x0 + 0.15) * cellMm;
+          xStop = marginMm + (run.x1 + 0.85) * cellMm;
+        }
+        if (reverse) {
+          layerCmds[run.c].push(`M${fmt(xStop)} ${py}L${fmt(xStart)} ${py}`);
+        } else {
+          layerCmds[run.c].push(`M${fmt(xStart)} ${py}L${fmt(xStop)} ${py}`);
+        }
+        layerSegCounts[run.c]++;
+      }
+    }
+
+    // 3. Assemble clean Inkscape / AxiDraw SVG document
+    const lines = [];
+    lines.push('<?xml version="1.0" encoding="UTF-8"?>');
+    lines.push(
+      `<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" ` +
+      `width="${fmt(docW)}mm" height="${fmt(docH)}mm" viewBox="0 0 ${fmt(docW)} ${fmt(docH)}">`
+    );
+    lines.push(
+      `  <!-- Generated by DitherScape for AxiDraw Pen Plotters (${width}x${height} px, cell ${fmt(cellMm)}mm) -->`
+    );
+
+    // Optional Layer 0: Outer registration frame (great for paper alignment or dry-run check)
+    lines.push(
+      `  <g inkscape:groupmode="layer" id="layer-0-frame" inkscape:label="0 - Frame (Alignment)">`
+    );
+    lines.push(
+      `    <rect x="${fmt(marginMm)}" y="${fmt(marginMm)}" width="${fmt(artW)}" height="${fmt(artH)}" ` +
+      `fill="none" stroke="#888888" stroke-width="0.25"/>`
+    );
+    lines.push('  </g>');
+
+    let totalSegments = 0;
+    for (let li = 0; li < numLayers; li++) {
+      const c = sortedOrder[li];
+      const segs = layerSegCounts[li];
+      if (segs === 0) continue;
+      totalSegments += segs;
+      const layerNum = li + 1;
+      const label = `${layerNum} - ${c.hex.toUpperCase()} (${segs} strokes)`;
+      lines.push(
+        `  <g inkscape:groupmode="layer" id="layer-${layerNum}" inkscape:label="${label}">`
+      );
+      lines.push(
+        `    <path fill="none" stroke="${c.hex}" stroke-width="${fmt(strokeW)}" ` +
+        `stroke-linecap="round" stroke-linejoin="round" d="${layerCmds[li].join('')}"/>`
+      );
+      lines.push('  </g>');
+    }
+
+    lines.push('</svg>');
+
+    return {
+      svg: lines.join('\n'),
+      widthMm: fmt(docW),
+      heightMm: fmt(docH),
+      cellMm: fmt(cellMm),
+      layerCount: numLayers,
+      totalSegments,
+      layers: sortedOrder.map((c, idx) => ({
+        number: idx + 1,
+        hex: c.hex.toUpperCase(),
+        strokes: layerSegCounts[idx],
+      })),
+    };
+  }
+
+  return { encodeAxiDrawSVG };
+});

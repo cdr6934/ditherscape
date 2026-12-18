@@ -1,0 +1,669 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DitherScape — Procedural Ordered-Dither Landscape Studio</title>
+  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Left Sidebar Controls -->
+    <aside class="sidebar">
+      <header class="brand">
+        <div class="brand-row">
+          <h1>DitherScape</h1>
+          <span class="badge">8×8 BAYER</span>
+        </div>
+        <div class="mode-bar">
+          <label class="mode-select-wrap" aria-label="Workspace Mode">
+            <span class="mode-label">Mode</span>
+            <select id="viewModeSelect">
+              <option value="image" selected>Imported Image / Video</option>
+              <option value="grid">3×3 Procedural Poster</option>
+              <option value="single">Procedural Scene</option>
+              <option value="glyph">Glyph Transitions (ASCII)</option>
+            </select>
+          </label>
+        </div>
+      </header>
+
+      <div class="controls-scroll">
+        <!-- Procedural Quick Actions (hidden in Imported Image mode) -->
+        <section id="proceduralActionsSection" class="panel-section">
+          <div class="action-row action-row-single">
+            <button id="randomizeBtn" class="btn btn-primary" type="button" title="Shortcut: R">
+              <span>Randomize All 9</span>
+              <kbd>R</kbd>
+            </button>
+          </div>
+          <div id="gridExtraActions" class="action-row action-row-secondary">
+            <button id="shufflePalettesBtn" class="btn btn-subtle" type="button">Shuffle Palettes</button>
+            <button id="resetGridBtn" class="btn btn-subtle" type="button">Reset Presets</button>
+          </div>
+        </section>
+
+        <!-- Glyph Transitions Controls (shown ONLY in Glyph mode) -->
+        <details id="glyphSection" class="panel-section collapsible-section hidden" open>
+          <summary class="collapsible-summary">
+            <span class="summary-left">
+              <span class="chevron" aria-hidden="true">▸</span>
+              <span class="section-title">Glyph Transitions</span>
+            </span>
+            <span id="glyphStatusBadge" class="mono-hint">Playing</span>
+          </summary>
+
+          <div class="collapsible-body">
+            <div class="action-row">
+              <button id="glyphNextBtn" class="btn btn-primary" type="button" title="Shortcut: N">
+                <span>Next Scene</span>
+                <kbd>N</kbd>
+              </button>
+              <button id="glyphPauseBtn" class="btn btn-subtle" type="button" title="Shortcut: Space">
+                <span id="glyphPauseLabel">⏸ Pause</span>
+                <kbd>Space</kbd>
+              </button>
+            </div>
+            <div class="action-row action-row-secondary">
+              <button id="glyphRerollBtn" class="btn btn-subtle" type="button" title="Shortcut: R">Reroll Now (R)</button>
+              <button id="glyphShuffleBtn" class="btn btn-subtle" type="button" title="Shortcut: X">Shuffle Params (X)</button>
+            </div>
+
+            <label class="field" style="margin-top: 10px;">
+              <span class="field-label">Seed</span>
+              <div class="seed-row glyph-seed-row">
+                <input id="glyphSeedInput" type="text" spellcheck="false" />
+                <button id="glyphSeedBtn" class="icon-btn" type="button" title="Apply seed">↵</button>
+              </div>
+            </label>
+
+            <div id="glyphControls" class="glyph-controls"></div>
+          </div>
+        </details>
+
+        <!-- Imported Image / Video Controls (shown ONLY in Imported mode, above Palette) -->
+        <details id="imageSection" class="panel-section collapsible-section hidden" open>
+          <summary class="collapsible-summary">
+            <span class="summary-left">
+              <span class="chevron" aria-hidden="true">▸</span>
+              <span class="section-title">Imported Media</span>
+            </span>
+            <span id="imgMetaHint" class="mono-hint">No file</span>
+          </summary>
+
+          <div class="collapsible-body">
+            <input id="imageFileInput" type="file" accept="image/*,video/*" class="hidden" />
+            <div id="sidebarDropZone" class="drop-mini" tabindex="0" role="button">
+              <span id="dropMiniLabel">Upload image/video, drop, or paste (⌘V)</span>
+            </div>
+
+            <div class="two-col" style="margin-top: 10px;">
+              <label class="field">
+                <span class="field-label">Framing</span>
+                <select id="imgFitSelect">
+                  <option value="aspect" selected>Keep Aspect</option>
+                  <option value="cover">Fill 4:5 Card</option>
+                </select>
+              </label>
+
+              <label class="field">
+                <span class="field-label">Color Map</span>
+                <select id="imgColorModeSelect">
+                  <option value="luminance" selected>Tone Ramp</option>
+                  <option value="rgb">Nearest RGB</option>
+                </select>
+              </label>
+            </div>
+
+            <div class="two-col" style="margin-top: 2px;">
+              <label class="slider-field" style="margin-bottom: 8px;">
+                <div class="slider-head">
+                  <span>Brightness</span>
+                  <span id="imgBrightVal" class="mono-val">0.00</span>
+                </div>
+                <input id="imgBrightSlider" type="range" min="-0.45" max="0.45" step="0.02" value="0" />
+              </label>
+
+              <label class="slider-field" style="margin-bottom: 8px;">
+                <div class="slider-head">
+                  <span>Gamma</span>
+                  <span id="imgGammaVal" class="mono-val">1.00</span>
+                </div>
+                <input id="imgGammaSlider" type="range" min="0.45" max="2.2" step="0.05" value="1.0" />
+              </label>
+            </div>
+
+            <div class="toggle-pair">
+              <label class="toggle-field">
+                <span>Auto-Levels</span>
+                <input id="imgAutoLevelsToggle" type="checkbox" checked />
+              </label>
+              <label class="toggle-field">
+                <span>Invert</span>
+                <input id="imgInvertToggle" type="checkbox" />
+              </label>
+            </div>
+
+            <div class="poster-send-row">
+              <select id="sendToPanelSelect" aria-label="Target 3x3 panel">
+                <option value="0">Panel 1 (Top-Left)</option>
+                <option value="1">Panel 2 (Top-Mid)</option>
+                <option value="2">Panel 3 (Top-Right)</option>
+                <option value="3">Panel 4 (Mid-Left)</option>
+                <option value="4">Panel 5 (Center)</option>
+                <option value="5">Panel 6 (Mid-Right)</option>
+                <option value="6">Panel 7 (Bot-Left)</option>
+                <option value="7">Panel 8 (Bot-Mid)</option>
+                <option value="8">Panel 9 (Bot-Right)</option>
+              </select>
+              <button id="sendToPanelBtn" class="btn btn-primary btn-compact" type="button" disabled>Add to 3×3</button>
+            </div>
+          </div>
+        </details>
+
+        <!-- Condensed Palette Dropdown + Color-Theory Recycle + Save + Interactive Swatches (2–10 stops) -->
+        <details id="paletteSection" class="panel-section collapsible-section" open>
+          <summary class="collapsible-summary">
+            <span class="summary-left">
+              <span class="chevron" aria-hidden="true">▸</span>
+              <span class="section-title">Palette</span>
+            </span>
+            <span id="paletteScopeHint" class="mono-hint">All 9 Panels</span>
+          </summary>
+
+          <div class="collapsible-body">
+            <div class="palette-compact-row">
+              <select id="paletteSelect" aria-label="Color Palette"></select>
+              <button id="recyclePaletteBtn" class="icon-action-btn" type="button" title="Generate color-theory palette (keeps stop count)" aria-label="Generate color-theory palette">
+                <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M13.2 6A5.5 5.5 0 0 0 3.6 4.2L2.2 5.6"/>
+                  <path d="M2.2 2.6v3h3"/>
+                  <path d="M2.8 10a5.5 5.5 0 0 0 9.6 1.8l1.4-1.4"/>
+                  <path d="M13.8 13.4v-3h-3"/>
+                </svg>
+              </button>
+              <button id="savePaletteToggleBtn" class="icon-action-btn icon-action-accent" type="button" title="Save current palette" aria-label="Save current palette">
+                <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                  <path d="M8 3v10M3 8h10"/>
+                </svg>
+              </button>
+              <button id="deletePaletteBtn" class="icon-action-btn icon-action-danger hidden" type="button" title="Delete saved palette" aria-label="Delete saved palette">✕</button>
+            </div>
+
+            <div class="swatch-bar-wrap">
+              <div id="paletteSwatchBar" class="palette-swatch-bar" role="group" aria-label="Palette color stops (click any color to edit)"></div>
+              <button id="addStopBtn" class="add-stop-btn" type="button" title="Add color stop (up to 10)">+</button>
+            </div>
+
+            <div class="swatch-meta-row">
+              <span id="paletteStopHint" class="mono-hint">3 / 10 stops · click a color</span>
+              <button id="sortStopsBtn" class="link-btn" type="button" title="Sort colors from darkest to lightest">Sort D→L</button>
+            </div>
+
+            <div id="savePaletteDrawer" class="save-palette-row hidden">
+              <input id="savePaletteNameInput" type="text" placeholder="Name your palette…" maxlength="28" spellcheck="false" />
+              <button id="savePaletteConfirmBtn" class="btn btn-accent btn-compact" type="button">Save</button>
+            </div>
+            <p id="paletteSaveFeedback" class="micro-feedback hidden"></p>
+          </div>
+        </details>
+
+        <details id="blockSection" class="panel-section collapsible-section hidden" open>
+          <summary class="collapsible-summary">
+            <span class="summary-left">
+              <span class="chevron" aria-hidden="true">▸</span>
+              <span class="section-title">Block Counts</span>
+            </span>
+            <span id="blockTotal" class="mono-val"></span>
+          </summary>
+          <div class="collapsible-body">
+            <div class="section-subheader">
+              <span id="blockDimensions" class="mono-hint"></span>
+              <button id="blockCsvBtn" class="link-btn" type="button">Save CSV</button>
+            </div>
+            <table class="block-table" aria-label="Blocks needed by color">
+              <thead><tr><th>Color</th><th>Blocks</th></tr></thead>
+              <tbody id="blockRows"></tbody>
+            </table>
+            <p id="blockHint" class="block-hint"></p>
+          </div>
+        </details>
+
+        <!-- Procedural Scene Controls (shown ONLY in Procedural Scene mode) -->
+        <details id="sceneSection" class="panel-section collapsible-section hidden" open>
+          <summary class="collapsible-summary">
+            <span class="summary-left">
+              <span class="chevron" aria-hidden="true">▸</span>
+              <span class="section-title">Procedural Scene</span>
+            </span>
+            <span id="activeTileLabel" class="mono-hint">Panel 1 / 9</span>
+          </summary>
+
+          <div class="collapsible-body">
+            <label class="field">
+              <span class="field-label">Biome</span>
+              <select id="biomeSelect"></select>
+            </label>
+            <p id="biomeDesc" class="micro-desc"></p>
+
+            <label class="field">
+              <span class="field-label">Seed</span>
+              <div class="seed-row">
+                <button id="seedPrevBtn" class="icon-btn" type="button" title="Previous seed">−</button>
+                <input id="seedInput" type="text" value="42" spellcheck="false" />
+                <button id="seedNextBtn" class="icon-btn" type="button" title="Next seed">+</button>
+              </div>
+            </label>
+
+            <div id="tileCustomImgNotice" class="tile-img-notice hidden">
+              <span>Panel holds a custom photo.</span>
+              <button id="clearTileImgBtn" class="link-btn" type="button">Restore Biome</button>
+            </div>
+
+            <div class="sub-divider">
+              <div class="two-col">
+                <label class="slider-field" style="margin-bottom: 8px;">
+                  <div class="slider-head">
+                    <span>Sun / Moon</span>
+                    <span id="sunElevVal" class="mono-val">50%</span>
+                  </div>
+                  <input id="sunElevSlider" type="range" min="0" max="1" step="0.02" value="0.5" />
+                </label>
+
+                <label class="slider-field" style="margin-bottom: 8px;">
+                  <div class="slider-head">
+                    <span>Haze</span>
+                    <span id="hazeVal" class="mono-val">50%</span>
+                  </div>
+                  <input id="hazeSlider" type="range" min="0" max="1" step="0.02" value="0.5" />
+                </label>
+              </div>
+
+              <label class="toggle-field">
+                <span>Ancient Runes &amp; Stele</span>
+                <input id="runesToggle" type="checkbox" />
+              </label>
+            </div>
+          </div>
+        </details>
+
+        <!-- Dithering & Output -->
+        <details id="ditherSection" class="panel-section collapsible-section" open>
+          <summary class="collapsible-summary">
+            <span class="summary-left">
+              <span class="chevron" aria-hidden="true">▸</span>
+              <span class="section-title">Dithering &amp; Output</span>
+            </span>
+          </summary>
+
+          <div class="collapsible-body">
+            <label class="field dither-only">
+              <span class="field-label">Dither Pattern</span>
+              <select id="ditherModeSelect">
+                <optgroup label="Ordered &amp; Stipple">
+                  <option value="bayer8" selected>Bayer 8×8 (Reference)</option>
+                  <option value="bayer16">Bayer 16×16 (Ultra Fine)</option>
+                  <option value="bayer4">Bayer 4×4</option>
+                  <option value="bayer2">Bayer 2×2 (Chunky)</option>
+                  <option value="bluenoise8">Blue Noise (Organic Grain)</option>
+                  <option value="ign">Interleaved Gradient Noise</option>
+                </optgroup>
+                <optgroup label="Error Diffusion">
+                  <option value="atkinson">Atkinson (Classic Mac 1984)</option>
+                  <option value="floyd">Floyd–Steinberg</option>
+                  <option value="stucki">Stucki (Crisp Detail)</option>
+                  <option value="jjn">Jarvis–Judice–Ninke</option>
+                </optgroup>
+                <optgroup label="Line Hatching">
+                  <option value="hatch-cross">Pen Crosshatch</option>
+                  <option value="hatch-diag">Diagonal Line Hatch</option>
+                  <option value="hatch-horiz">Horizontal Woodcut</option>
+                  <option value="hatch-vert">Vertical Etching</option>
+                  <option value="hatch-wave">Wavy Engraving</option>
+                </optgroup>
+                <optgroup label="Halftones &amp; Print">
+                  <option value="clustered4">Clustered Halftone 4×4</option>
+                  <option value="clustered8">Clustered Halftone 8×8 (Print)</option>
+                  <option value="diamond">Diamond Screen</option>
+                  <option value="hatch">Diagonal Stipple Hatch</option>
+                  <option value="scanlines">CRT Scanlines</option>
+                  <option value="vlines">Vertical Screen</option>
+                  <option value="none">None (Posterize)</option>
+                </optgroup>
+              </select>
+            </label>
+
+            <div class="two-col dither-only">
+              <label class="slider-field" style="margin-bottom: 8px;">
+                <div class="slider-head">
+                  <span>Spread</span>
+                  <span id="spreadVal" class="mono-val">1.00</span>
+                </div>
+                <input id="spreadSlider" type="range" min="0.25" max="1.5" step="0.05" value="1.0" />
+              </label>
+
+              <label class="slider-field" style="margin-bottom: 8px;">
+                <div class="slider-head">
+                  <span>Contrast</span>
+                  <span id="contrastVal" class="mono-val">1.00</span>
+                </div>
+                <input id="contrastSlider" type="range" min="0.7" max="1.4" step="0.02" value="1.0" />
+              </label>
+            </div>
+
+            <div class="two-col">
+              <label class="field dither-only">
+                <span class="field-label">Pixel Grid</span>
+                <select id="resolutionSelect">
+                  <optgroup label="Portrait (4:5)">
+                    <option value="64x80">64 × 80 (Micro)</option>
+                    <option value="80x100">80 × 100 (Chunky)</option>
+                    <option value="96x120">96 × 120</option>
+                    <option value="120x152" selected>120 × 152 (Ref)</option>
+                    <option value="160x200">160 × 200</option>
+                    <option value="192x240">192 × 240</option>
+                    <option value="240x304">240 × 304 (Fine)</option>
+                    <option value="320x400">320 × 400 (Ultra)</option>
+                  </optgroup>
+                  <optgroup label="Square (1:1)">
+                    <option value="128x128">128 × 128</option>
+                    <option value="192x192">192 × 192</option>
+                    <option value="256x256">256 × 256</option>
+                  </optgroup>
+                  <optgroup label="Landscape (16:9)">
+                    <option value="160x90">160 × 90</option>
+                    <option value="240x136">240 × 136</option>
+                    <option value="320x180">320 × 180</option>
+                  </optgroup>
+                </select>
+              </label>
+
+              <label id="rasterScaleWrap" class="field">
+                <span class="field-label">Export Scale</span>
+                <select id="scaleSelect">
+                  <option value="2">2× Small</option>
+                  <option value="4" selected>4× (Ref)</option>
+                  <option value="8">8× HD</option>
+                  <option value="12">12× Large</option>
+                  <option value="16">16× 4K</option>
+                  <option value="24">24× 6K Print</option>
+                  <option value="32">32× 8K Print</option>
+                  <option value="48">48× Ultra</option>
+                </select>
+              </label>
+            </div>
+
+            <!-- Unified Export Controls -->
+            <div class="sub-divider">
+              <label class="field">
+                <span class="field-label">Download Format</span>
+                <select id="exportFormatSelect">
+                  <optgroup label="Image &amp; Plotter">
+                    <option value="png" selected>PNG (Lossless)</option>
+                    <option value="webp">WebP (Compact)</option>
+                    <option value="jpeg">JPG (Photo)</option>
+                    <option id="exportSvgOption" value="svg">AxiDraw SVG (Multi-Layer)</option>
+                  </optgroup>
+                  <optgroup label="Video &amp; Animation">
+                    <option value="mp4">Video (MP4 / WebM)</option>
+                    <option value="gif">Animated GIF</option>
+                  </optgroup>
+                </select>
+              </label>
+
+              <div id="animExportOptions" class="two-col hidden" style="margin-bottom: 10px;">
+                <label class="field" style="margin-bottom: 0;">
+                  <span class="field-label">Duration</span>
+                  <select id="videoDurationSelect">
+                    <option value="full">Full Video</option>
+                    <option value="3">3 sec</option>
+                    <option value="5" selected>5 sec</option>
+                    <option value="8">8 sec</option>
+                    <option value="12">12 sec</option>
+                  </select>
+                </label>
+
+                <label class="field" style="margin-bottom: 0;">
+                  <span class="field-label">Clip Scale</span>
+                  <select id="videoScaleSelect">
+                    <option value="2">2× Compact</option>
+                    <option value="4" selected>4× Crisp</option>
+                    <option value="6">6× HD</option>
+                    <option value="8">8× Large</option>
+                  </select>
+                </label>
+              </div>
+
+              <button id="exportBtn" class="btn btn-accent btn-full" type="button" title="Download selected format (Shortcut: E)">
+                <span id="exportBtnLabel">Download PNG</span>
+                <kbd>E</kbd>
+              </button>
+
+              <div id="exportProgressWrap" class="export-progress hidden" aria-live="polite">
+                <div class="export-progress-head">
+                  <span id="exportProgressLabel">Preparing export…</span>
+                  <span id="exportProgressPct" class="mono-val">0%</span>
+                </div>
+                <div class="export-progress-track">
+                  <div id="exportProgressFill" class="export-progress-fill"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </details>
+
+        <!-- Collapsible Falling Sand Physics Controls (at bottom of sidebar) -->
+        <details id="sandSection" class="panel-section collapsible-section">
+          <summary class="collapsible-summary">
+            <span class="summary-left">
+              <span class="chevron" aria-hidden="true">▸</span>
+              <span class="section-title">Sand Physics</span>
+            </span>
+            <span id="sandStatusBadge" class="mono-hint">Ready</span>
+          </summary>
+
+          <div class="collapsible-body">
+            <div class="action-row">
+              <button id="sandToggleBtn" class="btn btn-sand" type="button" title="Shortcut: Space">
+                <span id="sandToggleLabel">▶ Fall Sand</span>
+                <kbd>Space</kbd>
+              </button>
+              <button id="sandResetBtn" class="btn btn-primary" type="button" title="Restore original pixels">
+                <span>↺ Reset</span>
+              </button>
+            </div>
+
+            <label class="field" style="margin-top: 10px;">
+              <span class="field-label">Gravity Effect</span>
+              <select id="sandModeSelect">
+                <optgroup label="Cascades &amp; Dissolves">
+                  <option value="cascade" selected>Cascade (Sky = Air)</option>
+                  <option value="top-rain">Top-Down Rain</option>
+                  <option value="color-layer">Color-by-Color Dissolve</option>
+                  <option value="dark-air">Dark Slate = Air</option>
+                </optgroup>
+                <optgroup label="Artistic Forces">
+                  <option value="rise">Anti-Gravity Embers (Rise)</option>
+                  <option value="melt">Viscous Drip Melt</option>
+                  <option value="shatter">Seismic Shatter</option>
+                  <option value="tornado">Swirling Sandstorm</option>
+                </optgroup>
+                <optgroup label="Drains &amp; Brush">
+                  <option value="sinkhole">Sinkhole Collapse</option>
+                  <option value="hourglass">Hourglass Drain</option>
+                  <option value="brush">Interactive Brush Only</option>
+                </optgroup>
+              </select>
+            </label>
+
+            <div class="two-col">
+              <label class="slider-field" style="margin-bottom: 8px;">
+                <div class="slider-head">
+                  <span>Speed</span>
+                  <span id="sandSpeedVal" class="mono-val">1.0×</span>
+                </div>
+                <input id="sandSpeedSlider" type="range" min="0.25" max="3" step="0.25" value="1.0" />
+              </label>
+
+              <label class="slider-field" style="margin-bottom: 8px;">
+                <div class="slider-head">
+                  <span>Wind</span>
+                  <span id="sandWindVal" class="mono-val">0.0</span>
+                </div>
+                <input id="sandWindSlider" type="range" min="-1" max="1" step="0.1" value="0" />
+              </label>
+            </div>
+
+            <div id="sandBrushControls" class="two-col">
+              <label class="field" style="margin-bottom: 0;">
+                <span class="field-label">Cursor Brush</span>
+                <select id="sandBrushSelect">
+                  <option value="crumble" selected>Crumble</option>
+                  <option value="pour">Pour Sand</option>
+                  <option value="burst">Burst / Push</option>
+                </select>
+              </label>
+
+              <label class="slider-field" style="margin-bottom: 0; justify-content: center;">
+                <div class="slider-head">
+                  <span>Radius</span>
+                  <span id="sandRadiusVal" class="mono-val">7px</span>
+                </div>
+                <input id="sandRadiusSlider" type="range" min="3" max="18" step="1" value="7" />
+              </label>
+            </div>
+          </div>
+        </details>
+      </div>
+
+      <footer class="sidebar-footer">
+        <span id="exportDimLabel" class="mono-hint">480 × 608 px</span>
+        <span class="mono-hint">Space: Sand · R: Seed · E: Save</span>
+      </footer>
+    </aside>
+
+    <!-- Main Artwork Stage -->
+    <main class="stage">
+      <!-- 3x3 Poster View -->
+      <div id="gridStage" class="grid-stage">
+        <div class="poster-frame">
+          <div id="gridContainer" class="poster-grid"></div>
+        </div>
+        <p class="stage-caption">Click any panel to edit its biome &amp; seed, hover to re-roll, or drop an image onto a tile.</p>
+      </div>
+
+      <!-- Single Procedural Scene View -->
+      <div id="singleStage" class="single-stage hidden">
+        <div class="single-frame">
+          <canvas id="singleCanvas" class="pixel-canvas"></canvas>
+        </div>
+        <div class="single-meta">
+          <span id="singleMetaTitle" class="meta-title">Coastal Cliffs</span>
+          <span class="meta-dot">·</span>
+          <span id="singleMetaSeed" class="mono-hint">Seed 42</span>
+          <span class="meta-dot">·</span>
+          <button id="backToGridBtn" class="link-btn" type="button">← Back to 3×3 Poster</button>
+        </div>
+      </div>
+
+      <!-- Glyph Transitions View -->
+      <div id="glyphStage" class="single-stage hidden">
+        <div class="single-frame glyph-frame">
+          <canvas id="glyphCanvas" class="pixel-canvas" title="Click for next scene"></canvas>
+        </div>
+        <div class="single-meta">
+          <span class="meta-title">Glyph Transitions</span>
+          <span class="meta-dot">·</span>
+          <span id="glyphStats" class="mono-hint"></span>
+        </div>
+      </div>
+
+      <!-- Imported Image / Video Dither View -->
+      <div id="imageStage" class="image-stage hidden">
+        <div id="stageDropZone" class="stage-dropzone" tabindex="0" role="button">
+          <div class="dropzone-icon">⊞</div>
+          <h2>Drop an image or video here</h2>
+          <p>Click to browse, drag &amp; drop PNG, JPG, WebP, MP4, MOV, or WebM, or press <kbd>⌘V</kbd> / <kbd>Ctrl+V</kbd> to paste.</p>
+          <span class="dropzone-sub">Pixelated &amp; dithered 100% locally in your browser</span>
+        </div>
+
+        <div id="imagePreviewWrap" class="image-preview-wrap hidden">
+          <div id="imageFrame" class="single-frame image-frame">
+            <canvas id="imageCanvas" class="pixel-canvas"></canvas>
+            <img id="originalCompareImg" class="compare-original hidden" alt="Original source image" />
+            <video id="sourceVideo" class="compare-original hidden" muted loop playsinline crossorigin="anonymous"></video>
+          </div>
+          <div id="videoTransportBar" class="video-transport hidden">
+            <button id="videoPlayBtn" class="icon-btn" type="button" title="Play / Pause video">⏸</button>
+            <input id="videoSeekSlider" type="range" min="0" max="1000" step="1" value="0" aria-label="Video timeline" />
+            <span id="videoTimeLabel" class="mono-hint">0:00 / 0:00</span>
+            <button id="videoMuteBtn" class="icon-btn" type="button" title="Toggle audio">🔇</button>
+          </div>
+          <div class="single-meta">
+            <span id="imageMetaName" class="meta-title">photo.png</span>
+            <span class="meta-dot">·</span>
+            <button id="compareOriginalBtn" class="link-btn" type="button">Hold to Compare Original</button>
+            <span class="meta-dot">·</span>
+            <button id="replaceImageBtn" class="link-btn" type="button">Replace File</button>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <!-- Floating Hover Color Modal (positioned near clicked color swatch) -->
+  <div id="colorPopover" class="color-popover hidden" role="dialog" aria-label="Edit palette color">
+    <div class="popover-head">
+      <span id="popoverTitle" class="section-title">Stop 1 / 3</span>
+      <button id="popoverCloseBtn" class="popover-close" type="button" aria-label="Close">✕</button>
+    </div>
+
+    <div class="popover-picker-row">
+      <input id="popoverColorInput" type="color" aria-label="Color picker" />
+      <input id="popoverHexInput" type="text" maxlength="7" spellcheck="false" aria-label="Hex color code" />
+    </div>
+
+    <label class="slider-field popover-slider">
+      <div class="slider-head">
+        <span>Hue</span>
+        <span id="popoverHueVal" class="mono-val">0°</span>
+      </div>
+      <input id="popoverHueSlider" type="range" min="0" max="359" step="1" value="0" />
+    </label>
+
+    <label class="slider-field popover-slider">
+      <div class="slider-head">
+        <span>Saturation</span>
+        <span id="popoverSatVal" class="mono-val">50%</span>
+      </div>
+      <input id="popoverSatSlider" type="range" min="0" max="100" step="1" value="50" />
+    </label>
+
+    <label class="slider-field popover-slider">
+      <div class="slider-head">
+        <span>Lightness</span>
+        <span id="popoverLitVal" class="mono-val">50%</span>
+      </div>
+      <input id="popoverLitSlider" type="range" min="0" max="100" step="1" value="50" />
+    </label>
+
+    <div class="popover-footer">
+      <button id="popoverRemoveBtn" class="btn btn-danger btn-compact" type="button">Remove Stop</button>
+    </div>
+  </div>
+
+  <!-- Scripts loaded sequentially for zero-build compatibility (works over file:// and HTTP) -->
+  <script src="js/rng.js"></script>
+  <script src="js/palettes.js"></script>
+  <script src="js/dither.js"></script>
+  <script src="js/painter.js"></script>
+  <script src="js/scenes.js"></script>
+  <script src="js/sand.js"></script>
+  <script src="js/gif.js"></script>
+  <script src="js/svg.js"></script>
+  <script src="js/blocks.js"></script>
+  <script src="js/glyph.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

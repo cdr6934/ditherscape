@@ -1,0 +1,24 @@
+[package]
+name = "ditherscape"
+version = "0.1.0"
+description = "Procedural ordered-dither landscape studio"
+edition = "2021"
+
+[lib]
+name = "ditherscape_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+percent-encoding = "2"
+image = { version = "0.25.10", default-features = false, features = ["png", "webp"] }
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+strip = true
