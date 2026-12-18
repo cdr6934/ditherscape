@@ -51,6 +51,12 @@ pub fn selftest_input() -> Result<Response, String> {
     Ok(Response::new(bytes))
 }
 
+/// Expected update version for the updater check ("none" = expect no banner).
+#[tauri::command]
+pub fn selftest_expect_update() -> Option<String> {
+    std::env::var("DITHERSCAPE_SELFTEST_EXPECT_UPDATE").ok()
+}
+
 #[tauri::command]
 pub fn selftest_log(message: String) {
     println!("[selftest] {message}");

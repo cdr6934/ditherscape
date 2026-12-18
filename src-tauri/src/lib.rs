@@ -9,6 +9,7 @@ use tauri_plugin_dialog::DialogExt;
 
 #[cfg(debug_assertions)]
 mod selftest;
+mod updater;
 
 const PNG_SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
 
@@ -71,21 +72,34 @@ async fn save_file(app: AppHandle, request: Request<'_>) -> Result<bool, String>
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let builder = tauri::Builder::default().plugin(tauri_plugin_dialog::init());
+    let builder = tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .setup(|app| {
+            updater::start(app.handle());
+            Ok(())
+        });
 
     #[cfg(debug_assertions)]
     let builder = builder
         .on_page_load(|webview, payload| selftest::on_page_load(webview, payload.event()))
         .invoke_handler(tauri::generate_handler![
             save_file,
+            updater::pending_update,
+            updater::install_update,
             selftest::selftest_input,
             selftest::selftest_saved,
+            selftest::selftest_expect_update,
             selftest::selftest_log,
             selftest::selftest_done
         ]);
 
     #[cfg(not(debug_assertions))]
-    let builder = builder.invoke_handler(tauri::generate_handler![save_file]);
+    let builder = builder.invoke_handler(tauri::generate_handler![
+        save_file,
+        updater::pending_update,
+        updater::install_update
+    ]);
 
     builder
         .run(tauri::generate_context!())

@@ -288,6 +288,22 @@
         await fail('leaving glyph mode: engine still running or panels not restored');
       }
     }
+
+    // --- Updater banner (only when the runner says what to expect) ---
+    const expectUpdate = await core.invoke('selftest_expect_update');
+    if (expectUpdate) {
+      const banner = $('updateBanner');
+      const shown = await waitFor(() => !banner.classList.contains('hidden'), 15000, 'update banner').then(() => true, () => false);
+      const text = $('updateBannerText').textContent;
+      if (expectUpdate === 'none') {
+        if (!shown) pass('no update banner for a rejected/absent update');
+        else await fail('update banner shown unexpectedly: ' + text);
+      } else if (shown && text.includes(expectUpdate)) {
+        pass(`update banner: "${text}"`);
+      } else {
+        await fail(`update banner: shown=${shown} text="${text}"`);
+      }
+    }
   } catch (e) {
     await fail('aborted: ' + (e && e.stack || e));
   }
