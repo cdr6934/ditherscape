@@ -666,6 +666,13 @@
     </div>
   </div>
 
+  <!-- Update banner (desktop app only; shown when a new version has been downloaded) -->
+  <div id="updateBanner" class="update-banner hidden" role="status" aria-live="polite">
+    <span id="updateBannerText" class="update-banner-text">A new version is ready.</span>
+    <button id="updateRestartBtn" class="btn btn-accent btn-compact" type="button">Restart to Update</button>
+    <button id="updateLaterBtn" class="link-btn" type="button">Later</button>
+  </div>
+
   <!-- Scripts loaded sequentially for zero-build compatibility (works over file:// and HTTP) -->
   <script src="js/rng.js"></script>
   <script src="js/palettes.js"></script>
@@ -678,5 +685,6 @@
   <script src="js/blocks.js"></script>
   <script src="js/glyph.js"></script>
   <script src="js/app.js"></script>
+  <script src="js/update.js"></script>
 </body>
 </html>

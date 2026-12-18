@@ -4,7 +4,11 @@
 #
 # - Same version again  -> the draft release's files are replaced with the new build.
 # - Bump the version    -> a new draft release is created (npm run version:bump 0.2.0).
-# - Publish the draft on GitHub when you're happy with it.
+# - Publish the draft on GitHub when you're happy with it. Publishing is what ships
+#   it: installed apps poll releases/latest/download/latest.json and offer the update.
+#
+# Updates are signed with the key in secrets TAURI_SIGNING_PRIVATE_KEY(_PASSWORD);
+# the matching public key is in src-tauri/tauri.conf.json.
 name: Release
 
 on:
@@ -59,11 +63,15 @@ jobs:
       - uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           tagName: v__VERSION__
           releaseName: DitherScape v__VERSION__
           releaseBody: |
             Installers for macOS (universal), Windows and Linux are attached below.
+
+            Already have DitherScape 0.2.0 or later? It updates itself: you'll see a "Restart to Update" banner.
 
             macOS builds are not notarized yet: right-click the app and choose Open the first time.
           releaseDraft: true

@@ -70,6 +70,34 @@ The installers are attached to a **draft** GitHub Release named after the app ve
 
 You can also start a release build by hand from the Actions tab: Release → Run workflow.
 
+## Automatic updates
+
+From version 0.2.0, the installed app checks
+`https://github.com/cdr6934/ditherscape/releases/latest/download/latest.json` at launch and every 6 hours after that.
+
+- **When it finds a newer version:** it downloads the update in the background, checks the signature, and shows a **Restart to Update** banner. Nothing installs until the user clicks it.
+- **Drafts don't count:** only the newest *published* release is offered. A release ships when you press **Publish**.
+- **Versions must go up:** the app only installs a version number higher than its own. Always run `npm run version:bump` before publishing.
+
+### Updater signing key
+
+Every update is signed. The app only installs updates whose signature matches the public key in `src-tauri/tauri.conf.json`.
+
+- **Your copy of the key:** the private key and its password are on the release machine in `~/.tauri/ditherscape.key` and `~/.tauri/ditherscape.key.password`.
+- **GitHub's copy:** the same values are stored as repo secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`.
+- **Back up both files somewhere safe, such as a password manager.** If the key is lost, installed apps can't be updated anymore. Everyone would have to reinstall a build made with a new key.
+
+`npm run build` signs local builds automatically when the key file exists.
+
+### Testing the update flow locally
+
+Debug builds only check for updates when `DITHERSCAPE_UPDATE_ENDPOINT` is set. To test, serve a `latest.json` plus a signed `.app.tar.gz`, then run:
+
+```sh
+DITHERSCAPE_UPDATE_ENDPOINT=http://127.0.0.1:8765/latest.json \
+DITHERSCAPE_SELFTEST_EXPECT_UPDATE=9.9.9 npm run test:app
+```
+
 > macOS builds are not code-signed or notarized yet. The first time, users must
 > right-click the app and choose **Open**. Signing needs an Apple Developer ID; add the
 > certificate secrets to the release workflow when you have one.

@@ -1,6 +1,6 @@
 [package]
 name = "ditherscape"
-version = "0.1.0"
+version = "0.2.0"
 description = "Procedural ordered-dither landscape studio"
 edition = "2021"
 
@@ -16,6 +16,10 @@ tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
 percent-encoding = "2"
 image = { version = "0.25.10", default-features = false, features = ["png", "webp"] }
+tauri-plugin-updater = "2.14.1"
+tokio = { version = "1.54.2", features = ["time"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
 
 [profile.release]
 codegen-units = 1
