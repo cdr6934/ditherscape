@@ -124,6 +124,10 @@
     glyphRerollBtn: document.getElementById('glyphRerollBtn'),
     glyphShuffleBtn: document.getElementById('glyphShuffleBtn'),
     glyphStatusBadge: document.getElementById('glyphStatusBadge'),
+    glyphAddPicBtn: document.getElementById('glyphAddPicBtn'),
+    glyphPicInput: document.getElementById('glyphPicInput'),
+    glyphPicList: document.getElementById('glyphPicList'),
+    glyphPicCount: document.getElementById('glyphPicCount'),
     exportSvgOption: document.getElementById('exportSvgOption'),
 
     activeTileLabel: document.getElementById('activeTileLabel'),
@@ -1330,6 +1334,57 @@
     el.glyphStatusBadge.textContent = paused ? 'Paused' : 'Playing';
   }
 
+  function renderGlyphPictureList() {
+    const pics = glyphEngine ? glyphEngine.getPictures() : [];
+    el.glyphPicCount.textContent = pics.length ? `${pics.length} added` : 'none';
+    el.glyphPicList.innerHTML = '';
+    for (const p of pics) {
+      const tile = document.createElement('div');
+      tile.className = 'glyph-pic';
+      tile.title = `${p.name} (${p.width}×${p.height})`;
+      tile.appendChild(p.thumb);
+      const rm = document.createElement('button');
+      rm.type = 'button';
+      rm.textContent = '✕';
+      rm.setAttribute('aria-label', `Remove ${p.name}`);
+      rm.addEventListener('click', () => {
+        glyphEngine.removePicture(p.id);
+        renderGlyphPictureList();
+      });
+      tile.appendChild(rm);
+      el.glyphPicList.appendChild(tile);
+    }
+  }
+
+  // Decode image files and hand them to the glyph engine as pictures.
+  function addGlyphPictureFiles(files) {
+    const images = [...files].filter(f => f && f.type && f.type.startsWith('image/'));
+    return Promise.all(
+      images.map(
+        file =>
+          new Promise(resolve => {
+            const url = URL.createObjectURL(file);
+            const img = new Image();
+            img.onload = () => {
+              try {
+                getGlyphEngine().addPicture(img, file.name || 'pasted image');
+              } catch (err) {
+                console.error('Could not add picture:', err);
+              }
+              URL.revokeObjectURL(url);
+              resolve();
+            };
+            img.onerror = () => {
+              console.error('Could not decode picture:', file.name);
+              URL.revokeObjectURL(url);
+              resolve();
+            };
+            img.src = url;
+          })
+      )
+    ).then(renderGlyphPictureList);
+  }
+
   function toggleGlyphPause() {
     getGlyphEngine().togglePause();
     updateGlyphUI();
@@ -2305,6 +2360,13 @@
     el.glyphRerollBtn.addEventListener('click', () => getGlyphEngine().reroll());
     el.glyphShuffleBtn.addEventListener('click', () => getGlyphEngine().shuffle());
     el.glyphCanvas.addEventListener('click', () => getGlyphEngine().nextScene());
+    el.glyphAddPicBtn.addEventListener('click', () => el.glyphPicInput.click());
+    el.glyphPicInput.addEventListener('change', () => {
+      addGlyphPictureFiles(el.glyphPicInput.files || []);
+      el.glyphPicInput.value = '';
+    });
+    el.glyphStage.addEventListener('dragover', () => el.glyphStage.classList.add('glyph-stage-dragover'));
+    el.glyphStage.addEventListener('dragleave', () => el.glyphStage.classList.remove('glyph-stage-dragover'));
     const applyGlyphSeed = () => getGlyphEngine().setSeed(el.glyphSeedInput.value);
     el.glyphSeedBtn.addEventListener('click', applyGlyphSeed);
     el.glyphSeedInput.addEventListener('keydown', e => {
@@ -2522,7 +2584,13 @@
     window.addEventListener('dragover', e => e.preventDefault());
     window.addEventListener('drop', e => {
       e.preventDefault();
-      const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+      el.glyphStage.classList.remove('glyph-stage-dragover');
+      const files = (e.dataTransfer && e.dataTransfer.files) || [];
+      if (state.viewMode === 'glyph') {
+        addGlyphPictureFiles(files);
+        return;
+      }
+      const file = files[0];
       if (file) loadImageFile(file, null);
     });
 
@@ -2535,7 +2603,8 @@
           const file = item.getAsFile();
           if (file) {
             e.preventDefault();
-            loadImageFile(file, null);
+            if (state.viewMode === 'glyph') addGlyphPictureFiles([file]);
+            else loadImageFile(file, null);
             return;
           }
         }

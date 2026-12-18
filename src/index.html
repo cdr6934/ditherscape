@@ -78,6 +78,19 @@
               </div>
             </label>
 
+            <div class="glyph-pictures">
+              <div class="glyph-pictures-head">
+                <span class="field-label">Pictures</span>
+                <span id="glyphPicCount" class="mono-hint">none</span>
+              </div>
+              <button id="glyphAddPicBtn" class="btn btn-subtle btn-full" type="button" title="Or drop / paste images onto the canvas">
+                + Add Pictures
+              </button>
+              <input id="glyphPicInput" type="file" accept="image/*" multiple class="hidden" />
+              <div id="glyphPicList" class="glyph-pic-list"></div>
+              <p class="micro-desc">Pictures appear inside scene regions, drawn in glyphs. Drop or paste images onto the canvas too.</p>
+            </div>
+
             <div id="glyphControls" class="glyph-controls"></div>
           </div>
         </details>

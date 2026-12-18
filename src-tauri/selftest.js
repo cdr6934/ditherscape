@@ -194,6 +194,60 @@
       if ($('glyphStats').textContent.includes('→')) pass('glyph N starts a transition');
       else await fail('glyph N: no transition in stats: ' + $('glyphStats').textContent);
 
+      // Pictures: add the test image through the picture file input, check it shows up.
+      {
+        const pin = $('glyphPicInput');
+        const pdt = new DataTransfer();
+        pdt.items.add(new File([buf], 'glyph-pic.jpeg', { type: 'image/jpeg' }));
+        pin.files = pdt.files;
+        pin.dispatchEvent(new Event('change', { bubbles: true }));
+        try {
+          await waitFor(() => $('glyphPicList').children.length === 1, 10000, 'picture thumbnail');
+          // Adding a picture starts a transition; wait for it to finish.
+          await waitFor(() => !$('glyphStats').textContent.includes('→') && /[1-9]\d* picture regions/.test($('glyphStats').textContent), 20000, 'picture regions on screen');
+          pass(`glyph picture added (${$('glyphPicCount').textContent}; "${$('glyphStats').textContent}")`);
+        } catch (e) {
+          await fail('glyph picture add: ' + e.message + ' stats="' + $('glyphStats').textContent + '"');
+        }
+        // Dropping an image in glyph mode adds a picture instead of leaving the mode.
+        const ddt = new DataTransfer();
+        ddt.items.add(new File([buf], 'glyph-drop.jpeg', { type: 'image/jpeg' }));
+        $('glyphCanvas').dispatchEvent(new DragEvent('drop', { dataTransfer: ddt, bubbles: true, cancelable: true }));
+        try {
+          await waitFor(() => $('glyphPicList').children.length === 2, 10000, 'second picture');
+          if ($('viewModeSelect').value === 'glyph') pass('glyph drop adds picture and stays in glyph mode');
+          else await fail('glyph drop switched mode to ' + $('viewModeSelect').value);
+        } catch (e) {
+          await fail('glyph drop picture: ' + e.message);
+        }
+        // Remove one via its ✕ button.
+        $('glyphPicList').querySelector('.glyph-pic button').click();
+        await sleep(200);
+        if ($('glyphPicList').children.length === 1) pass('glyph picture remove');
+        else await fail('glyph picture remove: ' + $('glyphPicList').children.length + ' left');
+        // Make the picture fill the scene for the export screenshots below.
+        await waitFor(() => !$('glyphStats').textContent.includes('→'), 20000, 'transition end').catch(() => {});
+        const setControl = (label, value) => {
+          const field = [...$('glyphControls').querySelectorAll('.glyph-field')]
+            .find(f => f.querySelector('span') && f.querySelector('span').textContent === label);
+          const input = field && field.querySelector('input,select');
+          if (!input) throw new Error('no control ' + label);
+          input.value = value;
+          input.dispatchEvent(new Event(input.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true }));
+        };
+        setControl('picture regions', '1');
+        setControl('pattern blend', '0');
+        setControl('pan / zoom', '0');
+        setControl('picture fit', 'canvas');
+        setControl('mutation', '0');
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'r', code: 'KeyR', bubbles: true }));
+        await sleep(300);
+        const st = $('glyphStats').textContent;
+        const m = st.match(/(\d+) regions · .*?(\d+) picture regions/);
+        if (m && m[1] === m[2]) pass(`glyph picture fills every region at 100% ("${st}")`);
+        else await fail('glyph picture fill: ' + st);
+      }
+
       const glyphExports = [
         { fmt: 'png', ext: 'png', timeout: 30000 },
         { fmt: 'webp', ext: 'webp', timeout: 30000 },

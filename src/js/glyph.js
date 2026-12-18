@@ -29,8 +29,54 @@
       rampMode: 'mix', paletteMode: 'mix', lightBg: false, sidebar: true, header: true,
       layers: { bands: true, boxes: true, noise: true, rings: true, plaid: true, sweep: true },
       wipes: { diagonal: true, scan: true, radial: true, dissolve: true, noise: true, columns: true, spiral: true, blocks: true },
+      // Pictures: imported images rendered through the glyph ramps inside regions.
+      picChance: 0.5, picBlend: 0.15, picFit: 'region', picDrift: 0.5,
     };
     const SIZE = 960, BASE_BG = '#0b0b0b';
+
+    // =====================================================================
+    // pictures: each is stored as a normalized luminance grid (max 320 px side)
+    // =====================================================================
+    const PIC_MAX = 320;
+    const pictures = [];
+    let picIdSeq = 1;
+    function makePicture(source, name) {
+      const sw = source.naturalWidth || source.videoWidth || source.width;
+      const sh = source.naturalHeight || source.videoHeight || source.height;
+      if (!sw || !sh) throw new Error('picture has no size');
+      const k = Math.min(1, PIC_MAX / Math.max(sw, sh));
+      const w = Math.max(1, Math.round(sw * k)), h = Math.max(1, Math.round(sh * k));
+      const c = document.createElement('canvas'); c.width = w; c.height = h;
+      const cx = c.getContext('2d', { willReadFrequently: true });
+      cx.drawImage(source, 0, 0, w, h);
+      const d = cx.getImageData(0, 0, w, h).data;
+      const lum = new Float32Array(w * h);
+      const hist = new Uint32Array(256);
+      for (let i = 0; i < w * h; i++) {
+        const a = d[i * 4 + 3] / 255;
+        // Transparent areas read as background (dark).
+        const l = (0.2126 * d[i * 4] + 0.7152 * d[i * 4 + 1] + 0.0722 * d[i * 4 + 2]) * a;
+        lum[i] = l; hist[l | 0]++;
+      }
+      // Auto-levels: stretch the 2nd..98th percentile to 0..1 so dim photos still read.
+      const pct = q => { let acc = 0; const target = q * w * h; for (let v = 0; v < 256; v++) { acc += hist[v]; if (acc >= target) return v; } return 255; };
+      const lo = pct(0.02), hi = Math.max(lo + 1, pct(0.98));
+      for (let i = 0; i < lum.length; i++) lum[i] = clamp((lum[i] - lo) / (hi - lo));
+      const thumb = document.createElement('canvas');
+      const tk = 64 / Math.max(w, h); thumb.width = Math.max(1, Math.round(w * tk)); thumb.height = Math.max(1, Math.round(h * tk));
+      thumb.getContext('2d').drawImage(c, 0, 0, thumb.width, thumb.height);
+      return { id: picIdSeq++, name: name || 'picture', w, h, lum, thumb };
+    }
+    // Sample a picture at (u,v) in 0..1, cover-fitted into a box with aspect `boxAsp` (w/h).
+    function samplePic(p, u, v, boxAsp, zoom, panX, panY) {
+      const picAsp = p.w / p.h;
+      let su = 1, sv = 1;
+      if (picAsp > boxAsp) su = boxAsp / picAsp; else sv = picAsp / boxAsp;
+      su /= zoom; sv /= zoom;
+      const pu = clamp(.5 + (u - .5) * su + panX * (1 - su) * .5, 0, .9999);
+      const pv = clamp(.5 + (v - .5) * sv + panY * (1 - sv) * .5, 0, .9999);
+      return p.lum[((pv * p.h) | 0) * p.w + ((pu * p.w) | 0)];
+    }
 
     const cv = canvas;
     cv.width = SIZE; cv.height = SIZE;
@@ -245,8 +291,48 @@
         }
       };
       split(SIDEBAR, HEADER, COLS - SIDEBAR, ROWS - HEADER, 0);
+      assignPictures(leaves);
       return leaves;
     }
+    // Picks which regions show a picture. Only consumes randomness when pictures
+    // exist, so seeds without pictures look exactly as before.
+    let picCursor = 0;
+    function assignPictures(leaves) {
+      if (!pictures.length || S.picChance <= 0) return;
+      const canvasPic = rnd() * pictures.length | 0;
+      let any = false;
+      for (const r of leaves) {
+        if (rnd() >= S.picChance || r.w < 4 || r.h < 4) continue;
+        any = true;
+        setPicRegion(r, S.picFit === 'canvas' ? canvasPic : (picCursor++ % pictures.length));
+      }
+      if (!any) {
+        // Always show at least one picture: use the largest region.
+        const big = leaves.reduce((a, b) => (b.w * b.h > a.w * a.h ? b : a), leaves[0]);
+        if (big) setPicRegion(big, S.picFit === 'canvas' ? canvasPic : (picCursor++ % pictures.length));
+      }
+    }
+    function setPicRegion(r, idx) {
+      r.pic = pictures[idx].id;
+      // Photos need detail: full-resolution cells, upright, not inverted, long ramps.
+      r.scale = 1; r.rot = 0; r.zoom = 1; r.flip = false;
+      r.ramp = rnd() < .75 ? pick(PRESET_RAMPS) : r.ramp;
+      r.picPh = rnd() * TAU; r.picPanX = rnd() * 2 - 1; r.picPanY = rnd() * 2 - 1;
+    }
+    function picField(r, x, y, t) {
+      const p = pictures.find(q => q.id === r.pic);
+      if (!p) return null;
+      const drift = S.picDrift;
+      const zoom = 1 + drift * (.12 + .1 * Math.sin(t * .15 + r.picPh));
+      const panX = r.picPanX * Math.cos(t * .11 * drift + r.picPh);
+      const panY = r.picPanY * Math.sin(t * .09 * drift + r.picPh);
+      if (S.picFit === 'canvas') {
+        const u = (x - SIDEBAR) / (COLS - SIDEBAR), v = (y - HEADER) / (ROWS - HEADER);
+        return samplePic(p, u, v, (COLS - SIDEBAR) / (ROWS - HEADER), zoom, panX * .3, panY * .3);
+      }
+      return samplePic(p, (x - r.x) / r.w, (y - r.y) / r.h, r.w / r.h, zoom, panX, panY);
+    }
+
     function makeScene(prevPal) {
       const pal = getPalette(prevPal);
       const regions = makeRegions();
@@ -265,6 +351,10 @@
       const tt = t * r.tScale + r.tOff, L = sc.recipe.layers, O = sc.recipe.ops;
       let f = evalLayer(L[0], nx, ny, tt);
       for (let i = 1; i < L.length; i++) f = COMBINE[O[i]](f, evalLayer(L[i], nx, ny, tt));
+      if (r.pic) {
+        const pf = picField(r, x, y, t);
+        if (pf !== null) f = pf * (1 - S.picBlend) + f * S.picBlend;
+      }
       f = clamp((f - .5) * S.contrast + .5 + S.density);
       if (sc.quant) f = Math.round(f * sc.quant) / sc.quant;
       return r.flip ? 1 - f : f;
@@ -405,7 +495,7 @@
         else if (p <= 0) drawCell(cur, x, y, time, false);
         else drawCell(hash(x, y, frame >> 1) < p ? next : cur, x, y, time, true);
       }
-      if (statsEl) statsEl.textContent = `${COLS}×${ROWS} · ${cur.regions.length} regions · ${cur.recipe.layers.map(l => l.type).join('+')}${next ? ' → ' + wipe.type : ''}${running ? ' · ' + fps.toFixed(0) + ' fps' : ''}`;
+      if (statsEl) statsEl.textContent = `${COLS}×${ROWS} · ${cur.regions.length} regions · ${cur.recipe.layers.map(l => l.type).join('+')}${pictures.length ? ' · ' + cur.regions.filter(r => r.pic).length + ' picture regions' : ''}${next ? ' → ' + wipe.type : ''}${running ? ' · ' + fps.toFixed(0) + ' fps' : ''}`;
     }
     // =====================================================================
     // controls (same parameters as the original panel, in DitherScape's styles)
@@ -433,6 +523,11 @@
       { k: 'rampMode', options: ['mix', 'random', 'preset'], label: 'glyph sets', apply: 'next' },
       { k: 'paletteMode', options: ['mix', 'random', 'preset'], label: 'palettes', apply: 'next' },
       { checks: ['lightBg', 'sidebar', 'header'], labels: { lightBg: 'light bgs' }, apply: { sidebar: 'rebuild', header: 'rebuild' } },
+      { sec: 'Pictures' },
+      { k: 'picChance', min: 0, max: 1, step: .05, label: 'picture regions', apply: 'next' },
+      { k: 'picBlend', min: 0, max: 1, step: .05, label: 'pattern blend' },
+      { k: 'picDrift', min: 0, max: 2, step: .05, label: 'pan / zoom' },
+      { k: 'picFit', options: ['region', 'canvas'], label: 'picture fit', apply: 'next' },
       { sec: 'Field layers' }, { group: 'layers', apply: 'next' },
       { sec: 'Wipes' }, { group: 'wipes' },
     ];
@@ -525,6 +620,24 @@
       getSeed: () => seedVal,
       setSeed(v) { seedVal = (parseInt(v, 10) >>> 0) || 1; rebuild(); refreshUI(); render(); },
       getFrame: () => frame,
+      /** Add an image (HTMLImageElement / canvas / ImageBitmap). Returns its id. */
+      addPicture(source, name) {
+        const p = makePicture(source, name);
+        pictures.push(p);
+        tScene = S.hold; startTransition();
+        if (!running) render();
+        return p.id;
+      },
+      removePicture(id) {
+        const i = pictures.findIndex(p => p.id === id);
+        if (i < 0) return;
+        pictures.splice(i, 1);
+        // Regions still pointing at it fall back to the pattern field; roll a new scene.
+        tScene = S.hold; startTransition();
+        if (!running) render();
+      },
+      getPictures: () => pictures.map(p => ({ id: p.id, name: p.name, width: p.w, height: p.h, thumb: p.thumb })),
+      pictureRegionCount: () => [cur, next].filter(Boolean).reduce((n, sc) => n + sc.regions.filter(r => r.pic).length, 0),
       settings: S,
     };
   }
