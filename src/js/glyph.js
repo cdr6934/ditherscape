@@ -31,6 +31,8 @@
       wipes: { diagonal: true, scan: true, radial: true, dissolve: true, noise: true, columns: true, spiral: true, blocks: true },
       // Pictures: imported images rendered through the glyph ramps inside regions.
       picChance: 0.5, picBlend: 0.15, picFit: 'region', picDrift: 0.5,
+      // 3D models (live pictures): turntable speed relative to the model's own speed.
+      modelSpin: 1,
     };
     const SIZE = 960, BASE_BG = '#0b0b0b';
 
@@ -66,6 +68,39 @@
       const tk = 64 / Math.max(w, h); thumb.width = Math.max(1, Math.round(w * tk)); thumb.height = Math.max(1, Math.round(h * tk));
       thumb.getContext('2d').drawImage(c, 0, 0, thumb.width, thumb.height);
       return { id: picIdSeq++, name: name || 'picture', w, h, lum, thumb };
+    }
+    // A live picture follows a 3D model (js/model3d.js): its luminance grid is
+    // re-read from the model's canvas every frame while the model turns.
+    function makeLivePicture(model, name) {
+      const k = Math.min(1, PIC_MAX / Math.max(model.width, model.height));
+      const w = Math.max(1, Math.round(model.width * k)), h = Math.max(1, Math.round(model.height * k));
+      const c = document.createElement('canvas'); c.width = w; c.height = h;
+      const p = { id: picIdSeq++, name: name || model.name || 'model', w, h, lum: new Float32Array(w * h),
+        live: model, cx: c.getContext('2d', { willReadFrequently: true }), hi: 0 };
+      sampleLive(p);
+      const thumb = document.createElement('canvas');
+      const tk = 64 / Math.max(w, h); thumb.width = Math.max(1, Math.round(w * tk)); thumb.height = Math.max(1, Math.round(h * tk));
+      thumb.getContext('2d').drawImage(c, 0, 0, thumb.width, thumb.height);
+      p.thumb = thumb;
+      return p;
+    }
+    function sampleLive(p) {
+      const { w, h, lum } = p;
+      p.cx.drawImage(p.live.canvas, 0, 0, w, h);
+      const d = p.cx.getImageData(0, 0, w, h).data;
+      const hist = new Uint32Array(256);
+      for (let i = 0; i < w * h; i++) {
+        const l = 0.2126 * d[i * 4] + 0.7152 * d[i * 4 + 1] + 0.0722 * d[i * 4 + 2];
+        lum[i] = l; hist[l | 0]++;
+      }
+      // Black background stays 0; stretch so the brightest 2% of the model reads as
+      // white. Smoothed over frames so the levels don't pump while it turns.
+      let acc = 0, hiNow = 255;
+      for (let v = 255; v >= 0; v--) { acc += hist[v]; if (acc >= w * h * 0.02) { hiNow = v; break; } }
+      hiNow = Math.max(40, hiNow);
+      p.hi = p.hi ? p.hi * 0.85 + hiNow * 0.15 : hiNow;
+      const inv = 1 / p.hi;
+      for (let i = 0; i < lum.length; i++) lum[i] = clamp(lum[i] * inv);
     }
     // Sample a picture at (u,v) in 0..1, cover-fitted into a box with aspect `boxAsp` (w/h).
     function samplePic(p, u, v, boxAsp, zoom, panX, panY) {
@@ -480,11 +515,13 @@
         if (next) { tTrans += dt / S.trans; if (tTrans >= 1) { cur = next; next = null; tScene = 0; } }
         if (R() < S.mutate * dt * 3) mutate();
         updateTear(!!next);
+        for (const p of pictures) if (p.live) p.live.advance(dt * S.speed * S.modelSpin);
       }
       render();
     }
     let fps = 0;
     function render() {
+      for (const p of pictures) if (p.live) sampleLive(p);
       ctx.fillStyle = BASE_BG; ctx.fillRect(0, 0, SIZE, SIZE);
       drawChrome(next && tTrans > .5 ? next : cur, time);
       for (let y = HEADER; y < ROWS; y++) for (let x = SIDEBAR; x < COLS; x++) {
@@ -528,6 +565,7 @@
       { k: 'picBlend', min: 0, max: 1, step: .05, label: 'pattern blend' },
       { k: 'picDrift', min: 0, max: 2, step: .05, label: 'pan / zoom' },
       { k: 'picFit', options: ['region', 'canvas'], label: 'picture fit', apply: 'next' },
+      { k: 'modelSpin', min: 0, max: 4, step: .05, label: '3D model spin' },
       { sec: 'Field layers' }, { group: 'layers', apply: 'next' },
       { sec: 'Wipes' }, { group: 'wipes' },
     ];
@@ -628,15 +666,26 @@
         if (!running) render();
         return p.id;
       },
+      /** Add a 3D model from js/model3d.js as a live picture. Returns its id. */
+      addModel(model, name) {
+        const p = makeLivePicture(model, name);
+        pictures.push(p);
+        tScene = S.hold; startTransition();
+        if (!running) render();
+        return p.id;
+      },
+      /** The 3D models currently used as pictures (for drag-to-orbit). */
+      liveModels: () => pictures.filter(p => p.live).map(p => p.live),
       removePicture(id) {
         const i = pictures.findIndex(p => p.id === id);
         if (i < 0) return;
-        pictures.splice(i, 1);
+        const [gone] = pictures.splice(i, 1);
+        if (gone.live) gone.live.dispose();
         // Regions still pointing at it fall back to the pattern field; roll a new scene.
         tScene = S.hold; startTransition();
         if (!running) render();
       },
-      getPictures: () => pictures.map(p => ({ id: p.id, name: p.name, width: p.w, height: p.h, thumb: p.thumb })),
+      getPictures: () => pictures.map(p => ({ id: p.id, name: p.name, width: p.w, height: p.h, thumb: p.thumb, is3d: !!p.live })),
       pictureRegionCount: () => [cur, next].filter(Boolean).reduce((n, sc) => n + sc.regions.filter(r => r.pic).length, 0),
       settings: S,
     };

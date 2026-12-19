@@ -1,16 +1,19 @@
 {
   "name": "ditherscape",
   "private": true,
-  "version": "0.2.1",
+  "version": "0.2.2",
   "scripts": {
     "tauri": "tauri",
     "dev": "tauri dev",
     "build": "scripts/build.sh",
     "test": "node --test \"tests/**/*.test.js\"",
     "test:app": "scripts/test-app.sh",
-    "version:bump": "scripts/bump-version.sh"
+    "version:bump": "scripts/bump-version.sh",
+    "vendor:three": "esbuild scripts/three-entry.js --bundle --minify --format=iife --legal-comments=eof --outfile=src/vendor/three-bundle.js"
   },
   "devDependencies": {
-    "@tauri-apps/cli": "^2"
+    "@tauri-apps/cli": "^2",
+    "esbuild": "^0.24.0",
+    "three": "^0.170.0"
   }
 }

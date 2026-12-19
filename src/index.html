@@ -83,12 +83,12 @@
                 <span class="field-label">Pictures</span>
                 <span id="glyphPicCount" class="mono-hint">none</span>
               </div>
-              <button id="glyphAddPicBtn" class="btn btn-subtle btn-full" type="button" title="Or drop / paste images onto the canvas">
-                + Add Pictures
+              <button id="glyphAddPicBtn" class="btn btn-subtle btn-full" type="button" title="Images or 3D models (GLB, OBJ, STL). You can also drop them onto the canvas">
+                + Add Pictures / 3D Models
               </button>
-              <input id="glyphPicInput" type="file" accept="image/*" multiple class="hidden" />
+              <input id="glyphPicInput" type="file" accept="image/*,.glb,.gltf,.obj,.stl" multiple class="hidden" />
               <div id="glyphPicList" class="glyph-pic-list"></div>
-              <p class="micro-desc">Pictures appear inside scene regions, drawn in glyphs. Drop or paste images onto the canvas too.</p>
+              <p class="micro-desc">Pictures appear inside scene regions, drawn in glyphs. 3D models turn as they play; drag the canvas to orbit them. Drop or paste onto the canvas too.</p>
             </div>
 
             <div id="glyphControls" class="glyph-controls"></div>
@@ -106,7 +106,7 @@
           </summary>
 
           <div class="collapsible-body">
-            <input id="imageFileInput" type="file" accept="image/*,video/*" class="hidden" />
+            <input id="imageFileInput" type="file" accept="image/*,video/*,.glb,.gltf,.obj,.stl" class="hidden" />
             <div id="sidebarDropZone" class="drop-mini" tabindex="0" role="button">
               <span id="dropMiniLabel">Upload image/video, drop, or paste (⌘V)</span>
             </div>
@@ -597,7 +597,7 @@
         <div id="stageDropZone" class="stage-dropzone" tabindex="0" role="button">
           <div class="dropzone-icon">⊞</div>
           <h2>Drop an image or video here</h2>
-          <p>Click to browse, drag &amp; drop PNG, JPG, WebP, MP4, MOV, or WebM, or press <kbd>⌘V</kbd> / <kbd>Ctrl+V</kbd> to paste.</p>
+          <p>Click to browse, drag &amp; drop PNG, JPG, WebP, MP4, MOV, WebM, or a 3D model (GLB, OBJ, STL), or press <kbd>⌘V</kbd> / <kbd>Ctrl+V</kbd> to paste.</p>
           <span class="dropzone-sub">Pixelated &amp; dithered 100% locally in your browser</span>
         </div>
 
@@ -612,6 +612,13 @@
             <input id="videoSeekSlider" type="range" min="0" max="1000" step="1" value="0" aria-label="Video timeline" />
             <span id="videoTimeLabel" class="mono-hint">0:00 / 0:00</span>
             <button id="videoMuteBtn" class="icon-btn" type="button" title="Toggle audio">🔇</button>
+          </div>
+          <div id="modelBar" class="video-transport model-bar hidden">
+            <button id="modelSpinBtn" class="icon-btn" type="button" title="Stop turning">⏸</button>
+            <input id="modelSpeedSlider" type="range" min="0" max="3" step="0.05" value="0.6" aria-label="Turn speed" />
+            <span id="modelSpeedVal" class="mono-hint">10.5s / turn</span>
+            <button id="modelResetBtn" class="link-btn" type="button" title="Reset rotation and zoom">Reset view</button>
+            <span class="mono-hint model-hint">Drag to orbit · scroll to zoom</span>
           </div>
           <div class="single-meta">
             <span id="imageMetaName" class="meta-title">photo.png</span>
@@ -684,6 +691,8 @@
   <script src="js/svg.js"></script>
   <script src="js/blocks.js"></script>
   <script src="js/glyph.js"></script>
+  <script src="vendor/three-bundle.js"></script>
+  <script src="js/model3d.js"></script>
   <script src="js/app.js"></script>
   <script src="js/update.js"></script>
 </body>
