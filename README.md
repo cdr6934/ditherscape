@@ -98,6 +98,17 @@ DITHERSCAPE_UPDATE_ENDPOINT=http://127.0.0.1:8765/latest.json \
 DITHERSCAPE_SELFTEST_EXPECT_UPDATE=9.9.9 npm run test:app
 ```
 
-> macOS builds are not code-signed or notarized yet. The first time, users must
-> right-click the app and choose **Open**. Signing needs an Apple Developer ID; add the
-> certificate secrets to the release workflow when you have one.
+## macOS signing and notarization
+
+Release builds of the macOS app are signed with a **Developer ID Application** certificate and notarized by Apple, so the `.dmg` opens without a Gatekeeper warning. The release workflow reads these repo secrets:
+
+| Secret | What it is |
+|---|---|
+| `APPLE_CERTIFICATE` | The certificate and its private key as a base64 `.p12` |
+| `APPLE_CERTIFICATE_PASSWORD` | Password of that `.p12` |
+| `APPLE_SIGNING_IDENTITY` | e.g. `Developer ID Application: Name (TEAMID)` |
+| `APPLE_ID` | Apple ID email used for notarization |
+| `APPLE_PASSWORD` | An app-specific password for that Apple ID |
+| `APPLE_TEAM_ID` | 10-character Apple Developer team ID |
+
+The current certificate expires on 2028-01-18. To renew, create a new Developer ID Application certificate and replace `APPLE_CERTIFICATE` and `APPLE_CERTIFICATE_PASSWORD`. If the app-specific password is revoked, notarization fails until `APPLE_PASSWORD` is replaced.
