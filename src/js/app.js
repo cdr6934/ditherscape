@@ -1,7 +1,7 @@
 (function () {
   'use strict';
 
-  const { palettes: palMod, dither: ditherMod, scenes: scenesMod, sand: sandMod, gif: gifMod, svg: svgMod, glyph: glyphMod } = window.DitherScape;
+  const { palettes: palMod, dither: ditherMod, scenes: scenesMod, sand: sandMod, gif: gifMod, svg: svgMod, glyph: glyphMod, model3d: modelMod } = window.DitherScape;
   const { BIOMES, BIOME_MAP, renderScene } = scenesMod;
   const { PALETTES, PALETTE_MAP } = palMod;
   const blocks = window.DitherScape.blocks;
@@ -31,8 +31,11 @@
     gridPaletteId: 'mixed', // 'mixed' | palette id | 'custom'
     gridCustomColors: [...PALETTE_MAP['ember-slate'].colors],
     imageStudio: {
-      mediaType: 'none', // 'none' | 'image' | 'video'
+      mediaType: 'none', // 'none' | 'image' | 'video' | 'model'
       img: null,
+      model: null, // 3D model source from js/model3d.js when mediaType === 'model'
+      modelRafId: null,
+      modelLast: 0,
       dataUrl: null,
       videoUrl: null,
       videoDuration: 0,
@@ -219,6 +222,11 @@
     originalCompareImg: document.getElementById('originalCompareImg'),
     sourceVideo: document.getElementById('sourceVideo'),
     videoTransportBar: document.getElementById('videoTransportBar'),
+    modelBar: document.getElementById('modelBar'),
+    modelSpinBtn: document.getElementById('modelSpinBtn'),
+    modelSpeedSlider: document.getElementById('modelSpeedSlider'),
+    modelSpeedVal: document.getElementById('modelSpeedVal'),
+    modelResetBtn: document.getElementById('modelResetBtn'),
     videoPlayBtn: document.getElementById('videoPlayBtn'),
     videoSeekSlider: document.getElementById('videoSeekSlider'),
     videoTimeLabel: document.getElementById('videoTimeLabel'),
@@ -290,12 +298,14 @@
     const s = state.imageStudio;
     if (s.mediaType === 'video') return Boolean(s.videoUrl && el.sourceVideo.readyState >= 2);
     if (s.mediaType === 'image') return Boolean(s.img);
+    if (s.mediaType === 'model') return Boolean(s.model);
     return false;
   }
 
   function getLoadedMediaSource() {
     const s = state.imageStudio;
     if (s.mediaType === 'video') return el.sourceVideo;
+    if (s.mediaType === 'model') return s.model.canvas;
     return s.img;
   }
 
@@ -437,6 +447,7 @@
 
     const onReady = () => {
       v.removeEventListener('loadeddata', onReady);
+      disposeImageModel();
       s.mediaType = 'video';
       s.img = null;
       s.dataUrl = null;
@@ -472,8 +483,120 @@
     v.addEventListener('loadeddata', onReady);
   }
 
+  // ---------------------------------------------------------------------------
+  // 3D models (js/model3d.js): rendered to a canvas and dithered like video frames
+  // ---------------------------------------------------------------------------
+  // "Full" length for animated exports of a model: one full turn, capped.
+  function modelLoopSeconds(m) {
+    return Math.min(12, m.spinSpeed > 0 ? m.period() : 5);
+  }
+
+  function stopModelLoop() {
+    const s = state.imageStudio;
+    if (s.modelRafId) {
+      cancelAnimationFrame(s.modelRafId);
+      s.modelRafId = null;
+    }
+  }
+
+  function modelLoopTick(now) {
+    const s = state.imageStudio;
+    if (state.viewMode !== 'image' || s.mediaType !== 'model' || !s.model) {
+      s.modelRafId = null;
+      return;
+    }
+    const dt = s.modelLast ? Math.min(0.1, (now - s.modelLast) / 1000) : 0;
+    s.modelLast = now;
+    const recording = mp4Recorder && mp4Recorder.active;
+    if (!state.sand.running && !state.sand.imageSim && !isExporting && (s.model.spin || recording)) {
+      s.model.advance(dt);
+      renderImageStudio(true);
+      if (recording) drawCurrentFrameToRecordCanvas();
+    }
+    s.modelRafId = requestAnimationFrame(modelLoopTick);
+  }
+
+  function startModelLoop() {
+    const s = state.imageStudio;
+    if (s.mediaType !== 'model' || !s.model || s.modelRafId) return;
+    s.modelLast = 0;
+    s.modelRafId = requestAnimationFrame(modelLoopTick);
+  }
+
+  function disposeImageModel() {
+    const s = state.imageStudio;
+    stopModelLoop();
+    if (s.model) {
+      s.model.dispose();
+      s.model = null;
+    }
+    updateModelUI();
+  }
+
+  function updateModelUI() {
+    const s = state.imageStudio;
+    const m = s.mediaType === 'model' ? s.model : null;
+    el.modelBar.classList.toggle('hidden', !m);
+    el.imageCanvas.classList.toggle('model-orbit', Boolean(m));
+    if (!m) return;
+    el.modelSpinBtn.textContent = m.spin ? '⏸' : '▶';
+    el.modelSpinBtn.title = m.spin ? 'Stop turning' : 'Start turning';
+    el.modelSpeedSlider.value = String(m.spinSpeed);
+    el.modelSpeedVal.textContent = m.spinSpeed > 0 ? `${m.period().toFixed(1)}s / turn` : 'still';
+  }
+
+  async function loadModelFile(file) {
+    const s = state.imageStudio;
+    const prevLabel = el.dropMiniLabel.textContent;
+    el.dropMiniLabel.textContent = `Loading ${file.name}…`;
+    let model;
+    try {
+      model = await modelMod.load(file, { width: 480, height: 600 });
+    } catch (err) {
+      console.warn('Could not load 3D model:', err);
+      el.dropMiniLabel.textContent = prevLabel;
+      clearTimeout(exportHideTimer);
+      setExportProgress(0, `Could not open ${file.name}: ${err.message}`, false);
+      exportHideTimer = setTimeout(() => el.exportProgressWrap.classList.add('hidden'), 5000);
+      return;
+    }
+    stopVideoLoop();
+    el.sourceVideo.pause();
+    if (s.videoUrl) {
+      URL.revokeObjectURL(s.videoUrl);
+      s.videoUrl = null;
+    }
+    disposeImageModel();
+    // A running sand sim would take over the canvas and freeze the model.
+    if (state.sand.running) pauseSand();
+    s.mediaType = 'model';
+    s.model = model;
+    s.img = null;
+    s.dataUrl = null;
+    s.name = file.name || 'model.glb';
+    s.srcW = model.width;
+    s.srcH = model.height;
+    s.videoDuration = 0;
+    s.autoLevelsState = { ready: false, lo: 0, hi: 1 };
+    state.sand.imageSim = null;
+    updateVideoTransportUI();
+    if (state.viewMode !== 'image') {
+      setViewMode('image');
+    } else {
+      syncControlsToState();
+      renderImageStudio();
+      updateExportDimLabel();
+    }
+    updateModelUI();
+    startModelLoop();
+  }
+
   function loadImageFile(file, targetTileIndex = null) {
     if (!file) return;
+    if (modelMod.isModelFile(file)) {
+      loadModelFile(file);
+      return;
+    }
     if (file.type && file.type.startsWith('video/')) {
       loadVideoFile(file);
       return;
@@ -503,6 +626,7 @@
         } else {
           const s = state.imageStudio;
           stopVideoLoop();
+          disposeImageModel();
           el.sourceVideo.pause();
           if (s.videoUrl) {
             URL.revokeObjectURL(s.videoUrl);
@@ -1083,7 +1207,7 @@
         s.fit,
         s.customColors,
         s,
-        s.mediaType === 'video' && fromVideoTick
+        (s.mediaType === 'video' || s.mediaType === 'model') && fromVideoTick
       );
       outW = res.width;
       outH = res.height;
@@ -1095,7 +1219,7 @@
     paintRGBA(el.imageCanvas, rgba, outW, outH);
 
     if (!fromVideoTick || dimsChanged) {
-      const maxH = Math.min(window.innerHeight * (s.mediaType === 'video' ? 0.72 : 0.78), 720);
+      const maxH = Math.min(window.innerHeight * (s.mediaType === 'video' || s.mediaType === 'model' ? 0.72 : 0.78), 720);
       const maxW = Math.min(window.innerWidth * 0.68, 840);
       const scaleFit = Math.min(maxW / outW, maxH / outH);
       const dispW = Math.max(120, Math.round(outW * scaleFit));
@@ -1149,11 +1273,13 @@
       el.imgMetaHint.textContent = loaded
         ? s.mediaType === 'video'
           ? `VIDEO · ${s.srcW}×${s.srcH}`
+          : s.mediaType === 'model'
+          ? '3D MODEL'
           : `${s.srcW}×${s.srcH}`
         : 'No file';
       el.dropMiniLabel.textContent = loaded
         ? `Loaded: ${s.name} (click to replace)`
-        : 'Upload image/video, drop, or paste (⌘V)';
+        : 'Upload image/video/3D model, drop, or paste (⌘V)';
       el.imgFitSelect.value = s.fit;
       el.imgColorModeSelect.value = s.colorMode;
       el.imgBrightSlider.value = String(s.brightness);
@@ -1163,8 +1289,10 @@
       el.imgAutoLevelsToggle.checked = s.autoLevels;
       el.imgInvertToggle.checked = s.invert;
       el.sendToPanelBtn.disabled = !loaded;
-      el.paletteScopeHint.textContent = s.mediaType === 'video' ? 'Imported Video' : 'Imported Image';
+      el.paletteScopeHint.textContent =
+        s.mediaType === 'video' ? 'Imported Video' : s.mediaType === 'model' ? 'Imported 3D Model' : 'Imported Image';
       updateVideoTransportUI();
+      updateModelUI();
     } else if (isGlyph) {
       el.paletteScopeHint.textContent = 'Glyph Transitions';
     } else if (isSingle) {
@@ -1286,6 +1414,8 @@
         durVal === 'full'
           ? state.imageStudio.mediaType === 'video' && state.imageStudio.videoDuration > 0
             ? `${Math.ceil(state.imageStudio.videoDuration)}s (Full)`
+            : state.viewMode === 'image' && state.imageStudio.mediaType === 'model' && state.imageStudio.model
+            ? `${modelLoopSeconds(state.imageStudio.model).toFixed(1)}s (1 turn)`
             : '5s'
           : `${durVal}s`;
       el.exportDimLabel.textContent = `${durText} · ${clipScale}× (${fmt.toUpperCase()})`;
@@ -1360,9 +1490,17 @@
 
   // Decode image files and hand them to the glyph engine as pictures.
   function addGlyphPictureFiles(files) {
-    const images = [...files].filter(f => f && f.type && f.type.startsWith('image/'));
-    return Promise.all(
-      images.map(
+    const models = [...files].filter(f => modelMod.isModelFile(f));
+    const images = [...files].filter(f => f && f.type && f.type.startsWith('image/') && !modelMod.isModelFile(f));
+    const modelJobs = models.map(file =>
+      modelMod
+        .load(file, { width: 480, height: 480 })
+        .then(m => getGlyphEngine().addModel(m, file.name))
+        .catch(err => console.warn('Could not add 3D model:', file.name, err))
+    );
+    return Promise.all([
+      ...modelJobs,
+      ...images.map(
         file =>
           new Promise(resolve => {
             const url = URL.createObjectURL(file);
@@ -1383,8 +1521,8 @@
             };
             img.src = url;
           })
-      )
-    ).then(renderGlyphPictureList);
+      ),
+    ]).then(renderGlyphPictureList);
   }
 
   function toggleGlyphPause() {
@@ -1430,6 +1568,7 @@
       if (state.imageStudio.mediaType === 'video' && !el.sourceVideo.paused) {
         startVideoLoop();
       }
+      startModelLoop();
     }
     updateExportDimLabel();
     updateSandUI();
@@ -2000,6 +2139,13 @@
       !state.sand.running &&
       !state.sand.imageSim;
 
+    const isImportedModel =
+      state.viewMode === 'image' &&
+      state.imageStudio.mediaType === 'model' &&
+      !state.sand.running &&
+      !state.sand.imageSim;
+    if (isImportedModel) stopModelLoop();
+
     const wasRunning = state.sand.running;
     if (wasRunning) pauseSand();
     const wasVideoPlaying = isImportedVideo && !el.sourceVideo.paused;
@@ -2046,6 +2192,31 @@
             false
           );
           await nextFrame();
+        }
+      } else if (isImportedModel) {
+        // Frame-exact turntable: step the model's clock instead of recording live.
+        const s = state.imageStudio;
+        const m = s.model;
+        fps = 20;
+        const durationSec = durChoice === 'full' ? modelLoopSeconds(m) : parseInt(durChoice, 10) || 5;
+        const totalFrames = Math.max(8, Math.round(durationSec * fps));
+        const t0 = m.time;
+        s.autoLevelsState = { ready: false, lo: 0, hi: 1 };
+        try {
+          for (let f = 0; f < totalFrames; f++) {
+            m.setTime(t0 + f / fps);
+            const res = renderCustomImageData(m.canvas, state.width, state.height, s.fit, s.customColors, s, true);
+            frameW = res.width;
+            frameH = res.height;
+            frames.push(res.rgba);
+            if (f % 4 === 0 || f === totalFrames - 1) {
+              paintRGBA(el.imageCanvas, res.rgba, frameW, frameH);
+              setExportProgress(((f + 1) / totalFrames) * 45, `Rendering model frame ${f + 1} / ${totalFrames}…`, false);
+              await nextFrame();
+            }
+          }
+        } finally {
+          m.setTime(t0);
         }
       } else {
         const durationSec = durChoice === 'full' ? 5 : parseInt(durChoice, 10) || 5;
@@ -2110,6 +2281,10 @@
       isExporting = false;
       if (wasVideoPlaying) {
         el.sourceVideo.play().then(startVideoLoop).catch(() => {});
+      }
+      if (isImportedModel) {
+        renderImageStudio(true);
+        startModelLoop();
       }
       updateExportDimLabel();
     }
@@ -2185,8 +2360,18 @@
       !state.sand.running &&
       !state.sand.imageSim;
 
+    const isImportedModel =
+      state.viewMode === 'image' &&
+      state.imageStudio.mediaType === 'model' &&
+      !state.sand.running &&
+      !state.sand.imageSim;
+
     const durChoice = el.videoDurationSelect.value;
-    const durationSec = isImportedVideo
+    const durationSec = isImportedModel
+      ? durChoice === 'full'
+        ? modelLoopSeconds(state.imageStudio.model)
+        : parseInt(durChoice, 10) || 5
+      : isImportedVideo
       ? durChoice === 'full'
         ? Math.max(1, el.sourceVideo.duration || 5)
         : Math.min(parseInt(durChoice, 10) || 5, el.sourceVideo.duration || 60)
@@ -2196,7 +2381,7 @@
     const scale = parseInt(el.videoScaleSelect.value, 10) || 4;
 
     const isGlyph = state.viewMode === 'glyph';
-    if (!isImportedVideo && !isGlyph) {
+    if (!isImportedVideo && !isGlyph && !isImportedModel) {
       if (state.viewMode === 'image') {
         ensureImageSim();
       } else if (state.viewMode === 'single') {
@@ -2319,6 +2504,11 @@
       drawCurrentFrameToRecordCanvas();
       recorder.start(250);
       el.sourceVideo.play().then(startVideoLoop).catch(() => {});
+    } else if (isImportedModel) {
+      // The model loop renders every frame while recording (even when not turning).
+      drawCurrentFrameToRecordCanvas();
+      recorder.start(250);
+      startModelLoop();
     } else if (isGlyph) {
       // The glyph engine is already animating; the record loop copies its canvas.
       if (glyphEngine && glyphEngine.isPaused()) toggleGlyphPause();
@@ -2366,6 +2556,42 @@
   }
 
   function bindEvents() {
+    // 3D models: drag to orbit, scroll to zoom. Registered before the sand brush so
+    // it wins on the image canvas while a model is loaded.
+    modelMod.attachOrbit(
+      el.imageCanvas,
+      () => {
+        const s = state.imageStudio;
+        return s.mediaType === 'model' && s.model && !state.sand.imageSim && !state.sand.running ? [s.model] : [];
+      },
+      () => renderImageStudio(true)
+    );
+    modelMod.attachOrbit(
+      el.glyphCanvas,
+      () => (state.viewMode === 'glyph' && glyphEngine ? glyphEngine.liveModels() : []),
+      () => {
+        if (!glyphEngine.isRunning() || glyphEngine.isPaused()) glyphEngine.render();
+      }
+    );
+    el.modelSpinBtn.addEventListener('click', () => {
+      const m = state.imageStudio.model;
+      if (!m) return;
+      m.spin = !m.spin;
+      updateModelUI();
+    });
+    el.modelSpeedSlider.addEventListener('input', () => {
+      const m = state.imageStudio.model;
+      if (!m) return;
+      m.spinSpeed = parseFloat(el.modelSpeedSlider.value) || 0;
+      updateModelUI();
+      updateExportDimLabel();
+    });
+    el.modelResetBtn.addEventListener('click', () => {
+      const m = state.imageStudio.model;
+      if (!m) return;
+      m.resetView();
+      renderImageStudio(true);
+    });
     el.blockCsvBtn.addEventListener('click', () => {
       const result = updateBlockCounts();
       if (!result) return;
@@ -2635,7 +2861,10 @@
 
     // Hold to compare original photo or live video
     const showOrig = () => {
-      if (state.imageStudio.mediaType === 'video') {
+      if (state.imageStudio.mediaType === 'model' && state.imageStudio.model) {
+        el.originalCompareImg.src = state.imageStudio.model.canvas.toDataURL('image/png');
+        el.originalCompareImg.classList.remove('hidden');
+      } else if (state.imageStudio.mediaType === 'video') {
         el.sourceVideo.classList.remove('hidden');
       } else {
         el.originalCompareImg.classList.remove('hidden');
@@ -2959,7 +3188,13 @@
       target.customColors = [...s.customColors];
 
       let snapshotImg = s.img;
-      if (s.mediaType === 'video') {
+      if (s.mediaType === 'model') {
+        const snap = document.createElement('canvas');
+        snap.width = s.model.width;
+        snap.height = s.model.height;
+        snap.getContext('2d').drawImage(s.model.canvas, 0, 0);
+        snapshotImg = snap;
+      } else if (s.mediaType === 'video') {
         // Snapshot the current video frame into an offscreen canvas for the 3x3 panel
         const snap = document.createElement('canvas');
         snap.width = el.sourceVideo.videoWidth || 320;

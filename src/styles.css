@@ -1490,3 +1490,20 @@ body.mode-glyph .dither-only {
 .update-banner-text {
   flex: 1;
 }
+
+/* 3D model controls under the image canvas */
+.model-bar {
+  flex-wrap: wrap;
+  row-gap: 4px;
+}
+.model-bar .link-btn {
+  flex-shrink: 0;
+}
+.model-bar .model-hint {
+  flex-basis: 100%;
+  text-align: center;
+  opacity: 0.7;
+}
+#imageCanvas.model-orbit {
+  cursor: grab;
+}
