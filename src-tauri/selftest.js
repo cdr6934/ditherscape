@@ -6,7 +6,8 @@
   window.__ditherSelftestStarted = true;
 
   const core = window.__TAURI__.core;
-  const log = msg => core.invoke('selftest_log', { message: String(msg) });
+  const t0 = performance.now();
+  const log = msg => core.invoke('selftest_log', { message: `[${((performance.now() - t0) / 1000).toFixed(1)}s] ${msg}` });
   const sleep = ms => new Promise(r => setTimeout(r, ms));
   const $ = id => document.getElementById(id);
   let failures = 0;
