@@ -42,6 +42,20 @@ for f in "$OUT"/*; do
     STATUS=1
   fi
 done
-[ "$COUNT" -ge 12 ] || { echo "FAIL expected 12 exported files, found $COUNT"; STATUS=1; }
+[ "$COUNT" -ge 13 ] || { echo "FAIL expected 13 exported files, found $COUNT"; STATUS=1; }
+
+# Every AxiDraw SVG must be a multi-layer Inkscape document: a frame layer plus one
+# layer per pen colour, each with real strokes.
+for f in "$OUT"/*.svg; do
+  [ -e "$f" ] || continue
+  layers=$(grep -c 'inkscape:groupmode="layer"' "$f")
+  paths=$(grep -c '<path ' "$f")
+  echo "  $(basename "$f"): $layers layers, $paths stroked colour layers"
+  if [ "$layers" -lt 3 ] || [ "$paths" -lt 2 ]; then
+    echo "FAIL $(basename "$f"): expected a multi-layer SVG"
+    STATUS=1
+  fi
+done
+case "$(ls "$OUT")" in *glyphs-*.svg*) ;; *) echo "FAIL no glyph SVG exported"; STATUS=1 ;; esac
 [ "$STATUS" -eq 0 ] && echo "All in-app import/export checks passed."
 exit $STATUS

@@ -1140,10 +1140,6 @@
     el.sceneSection.classList.toggle('hidden', !isSingle);
     el.imageSection.classList.toggle('hidden', !isImgMode);
     el.glyphSection.classList.toggle('hidden', !isGlyph);
-    // AxiDraw SVG traces dithered pixels; it has no meaning for glyph art.
-    el.exportSvgOption.hidden = isGlyph;
-    el.exportSvgOption.disabled = isGlyph;
-    if (isGlyph && el.exportFormatSelect.value === 'svg') el.exportFormatSelect.value = 'png';
     el.gridExtraActions.classList.toggle('hidden', !isGrid);
     el.sandBrushControls.classList.toggle('hidden', isGrid);
 
@@ -1258,6 +1254,12 @@
       const spec = getEffectiveExportSpec();
       const dimText = `${spec.width.toLocaleString()} × ${spec.height.toLocaleString()} px`;
       el.exportDimLabel.textContent = spec.capped ? `${dimText} (${spec.scale}× max)` : dimText;
+    } else if (fmt === 'svg' && state.viewMode === 'glyph') {
+      // The glyph frame is traced at its native 960 px; see exportCurrentSVG.
+      const size = getGlyphEngine().size;
+      const cell = Math.min(150 / size, 195 / size, 1.25);
+      const mm = Math.round(size * cell + 12);
+      el.exportDimLabel.textContent = `${mm} × ${mm} mm (SVG)`;
     } else if (fmt === 'svg') {
       const baseW =
         state.viewMode === 'grid'
@@ -1654,7 +1656,6 @@
 
   async function exportCurrentSVG() {
     if (isExporting || (mp4Recorder && mp4Recorder.active)) return;
-    if (state.viewMode === 'glyph') return;
     if (state.viewMode === 'image' && !hasLoadedMedia()) {
       el.imageFileInput.click();
       return;
@@ -1665,6 +1666,22 @@
     el.exportBtn.disabled = true;
     el.exportBtnLabel.textContent = 'Generating…';
 
+    // Glyph mode animates, so grab the frame that is on screen right now, before
+    // any await lets it move on. The canvas is drawn without smoothing, so every
+    // pixel is an exact palette color and each color becomes one pen layer.
+    let glyphFrame = null;
+    if (state.viewMode === 'glyph') {
+      const g = getGlyphEngine();
+      const c = g.canvas;
+      glyphFrame = {
+        width: c.width,
+        height: c.height,
+        rgba: c.getContext('2d').getImageData(0, 0, c.width, c.height).data,
+        seed: g.getSeed(),
+        frame: g.getFrame(),
+      };
+    }
+
     try {
       setExportProgress(18, 'Preparing pixel layers…');
       await nextFrame();
@@ -1674,7 +1691,12 @@
       let rgba;
       let filenameBase;
 
-      if (state.viewMode === 'image') {
+      if (glyphFrame) {
+        width = glyphFrame.width;
+        height = glyphFrame.height;
+        rgba = glyphFrame.rgba;
+        filenameBase = `glyphs-${glyphFrame.seed}-${glyphFrame.frame}-axidraw`;
+      } else if (state.viewMode === 'image') {
         const s = state.imageStudio;
         const sim = state.sand.imageSim;
         const res = sim

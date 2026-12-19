@@ -177,8 +177,8 @@
         await fail(`glyph mode: visible=${visible} size=${gc.width} colours=${colors.size} stats="${stats}"`);
       }
       const svgOpt = $('exportSvgOption');
-      if (svgOpt.hidden && svgOpt.disabled) pass('glyph mode hides AxiDraw SVG export');
-      else await fail('glyph mode: SVG export option still available');
+      if (!svgOpt.hidden && !svgOpt.disabled) pass('glyph mode offers AxiDraw SVG export');
+      else await fail('glyph mode: SVG export option is hidden');
       const controls = $('glyphControls').querySelectorAll('input,select').length;
       if (controls >= 20) pass(`glyph controls built (${controls} inputs)`);
       else await fail(`glyph controls: only ${controls} inputs`);
@@ -252,6 +252,7 @@
         { fmt: 'png', ext: 'png', timeout: 30000 },
         { fmt: 'webp', ext: 'webp', timeout: 30000 },
         { fmt: 'jpeg', ext: 'jpg', timeout: 30000 },
+        { fmt: 'svg', ext: 'svg', timeout: 60000 },
         { fmt: 'gif', ext: 'gif', timeout: 240000 },
         { fmt: 'mp4', ext: 'mp4', timeout: 60000, record: true },
       ];
